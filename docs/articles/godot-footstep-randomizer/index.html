@@ -1,0 +1,242 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Godot 4のAudioStreamRandomizerで足音を自然にする方法｜ピッチ・音量の揺らし方と地面ごとの切り替え｜ゲーム音のどうぐ箱</title>
+<meta name="description" content="Godot 4のAudioStreamRandomizerで、同じ足音の繰り返しが機械的に聞こえる問題を解決する方法を解説します。playback_modeの比較表、random_pitchの倍率範囲の早見表、TimerやAnimationPlayerで歩行に合わせて鳴らすGDScript、地面の種類ごとの切り替えまで。">
+<link rel="canonical" href="https://inaruna.github.io/game-sound-site/articles/godot-footstep-randomizer/">
+<meta property="og:title" content="Godot 4のAudioStreamRandomizerで足音を自然にする方法｜ピッチ・音量の揺らし方と地面ごとの切り替え｜ゲーム音のどうぐ箱">
+<meta property="og:description" content="Godot 4のAudioStreamRandomizerで、同じ足音の繰り返しが機械的に聞こえる問題を解決する方法を解説します。playback_modeの比較表、random_pitchの倍率範囲の早見表、TimerやAnimationPlayerで歩行に合わせて鳴らすGDScript、地面の種類ごとの切り替えまで。">
+<meta property="og:type" content="article">
+<meta property="og:url" content="https://inaruna.github.io/game-sound-site/articles/godot-footstep-randomizer/">
+<link rel="stylesheet" href="../../assets/style.css">
+</head>
+<body>
+<header class="top"><div class="in">
+<a class="logo" href="../../">ゲーム音のどうぐ箱</a>
+<nav><a href="../../tools/game-audio-calc/">ツール</a><a href="../../#articles">記事</a></nav>
+</div></header>
+<main>
+<article><h1>Godot 4のAudioStreamRandomizerで足音を自然にする方法｜ピッチ・音量の揺らし方と地面ごとの切り替え</h1><p class="pr">【PR】この記事には、当サイト運営者が販売している商品の紹介が含まれます。</p><div class="meta">公開日：2026-12-09</div><p>足音を毎回同じ音で <code>play()</code> すると、マシンガンのように機械的に聞こえがちです。Godot 4 には、複数の音から選び、ピッチと音量を少しずつ揺らしてくれる「AudioStreamRandomizer」というリソースがあります。</p>
+<p>この記事では、AudioStreamRandomizer の設定、再生モードの違い、<code>random_pitch</code> に入れた値でどれくらい揺れるか、歩行に合わせて鳴らすコードを順に説明します。</p>
+<p>※Godot 4.7 の公式ドキュメントで確認した内容です。AudioStreamPlayer の基本的な鳴らし方は<a href="../godot-sound/">Godot 4で効果音を鳴らす方法</a>を参照してください。</p>
+<h2>AudioStreamRandomizer とは</h2>
+<p>AudioStreamRandomizer は、音声ストリームのプール（候補の集まり）をまとめ、ピッチと音量を変化させるリソースです。再生のたびに、再生モードに応じてプールから1つ選び、ランダムなピッチと音量の変化をかけて鳴らします。</p>
+<p>AudioStream の一種なので、AudioStreamPlayer2D などの <code>stream</code> にそのまま設定できます。</p>
+<h2>エディタでの設定手順</h2>
+<p>ここでは2Dゲームを例に、AudioStreamPlayer2D を使います。</p>
+<ol>
+<li>プレイヤーキャラクターの子に AudioStreamPlayer2D を追加し、名前を「FootstepPlayer」にします。</li>
+<li>FootstepPlayer の Stream に AudioStreamRandomizer を設定します。</li>
+<li>AudioStreamRandomizer を開き、ストリームの数（<code>streams_count</code>）を足音の数だけ増やします。</li>
+<li>各要素の Stream に足音のファイルを入れます。</li>
+<li>必要なら各要素の Weight（重み。既定値1.0）を変えます。値が大きいほど、ランダム系のモードで選ばれやすくなります。</li>
+<li>Playback Mode、Random Pitch、Random Volume Offset Db を設定します（次の節で説明します）。</li>
+</ol>
+<p>プールに音が1つしかないと、どのモードでも常に同じ音が鳴ります。足音は少なくとも2つ以上用意しましょう。</p>
+<h2>playback_mode の比較</h2>
+<p><code>playback_mode</code> は、次にどのストリームを鳴らすかを決めるプロパティです。既定値は0（PLAYBACK_RANDOM_NO_REPEATS）です。</p>
+<table>
+<thead>
+<tr>
+<th>モード</th>
+<th>値</th>
+<th>選び方</th>
+<th>足音に向くか（筆者の評価）</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>PLAYBACK_RANDOM_NO_REPEATS</td>
+<td>0（既定）</td>
+<td>重みに従ってランダムに選ぶ。ただし、できる限り同じ音を2回続けて鳴らさない</td>
+<td>向く。同じ音の連続が避けられる</td>
+</tr>
+<tr>
+<td>PLAYBACK_RANDOM</td>
+<td>1</td>
+<td>各ストリームの重みに従ってランダムに選ぶ</td>
+<td>使える。ただし同じ音が続くことがある</td>
+</tr>
+<tr>
+<td>PLAYBACK_SEQUENTIAL</td>
+<td>2</td>
+<td>プールに並んだ順に鳴らす</td>
+<td>規則的な繰り返しになる。順番が決まった音向き</td>
+</tr>
+</tbody>
+</table>
+<p>足音には、既定の PLAYBACK_RANDOM_NO_REPEATS がそのまま使いやすいです。公式の説明は「できる限り」なので、必ず避けられるとは限りません。</p>
+<h2>random_pitch でどれくらい揺れるか</h2>
+<p>Godot 4.7 のリファレンスでは、<code>random_pitch</code>（既定値1.0）は「ランダムなピッチ変化の最大の周波数倍率」と説明されています。ピッチは <strong>1.0 / random_pitch から random_pitch の範囲</strong>でランダムに選ばれます。1.0なら変化なし、2.0なら倍から半分の間です。</p>
+<p>この式で計算した早見表です。</p>
+<table>
+<thead>
+<tr>
+<th>random_pitch</th>
+<th>最も低いとき（1 / random_pitch）</th>
+<th>最も高いとき（random_pitch）</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1.0</td>
+<td>1.000</td>
+<td>1.000（変化なし）</td>
+</tr>
+<tr>
+<td>1.03</td>
+<td>0.971</td>
+<td>1.030</td>
+</tr>
+<tr>
+<td>1.05</td>
+<td>0.952</td>
+<td>1.050</td>
+</tr>
+<tr>
+<td>1.1</td>
+<td>0.909</td>
+<td>1.100</td>
+</tr>
+<tr>
+<td>1.2</td>
+<td>0.833</td>
+<td>1.200</td>
+</tr>
+<tr>
+<td>2.0</td>
+<td>0.500</td>
+<td>2.000（倍から半分）</td>
+</tr>
+</tbody>
+</table>
+<p>範囲の下限は「1から引いた値」ではなく「割った値」なので、上下で幅が少し違います。たとえば<a href="../godot-sound/">Godot 4で効果音を鳴らす方法</a>では <code>randf_range(0.92, 1.08)</code> でピッチを変えていますが、random_pitch を1.08にした場合の範囲は約0.926〜1.08になります。範囲の中でどのような分布で選ばれるかは、ドキュメントには書かれていません。</p>
+<p>なお、Godot 4.5 のリファレンスでは random_pitch の説明が「ピッチ変化の強さ。1で変化なし」だけで、この範囲の記述はありません。Godot 4.5 を使っている場合は、説明が異なるので、お使いのバージョンのドキュメントで確認してください。</p>
+<p><code>random_pitch</code> を設定すると、半音単位の幅を表す <code>random_pitch_semitones</code>（既定値0.0）も合わせて設定されます。逆に <code>random_pitch_semitones</code> を設定すると <code>random_pitch</code> も設定されます。どちらか片方だけ使えば十分です。</p>
+<h2>random_volume_offset_db の設定</h2>
+<p><code>random_volume_offset_db</code>（既定値0.0）は、音量をランダムに上げ下げする幅です。音量はこの値までの範囲で上下し、たとえば3.0なら -3.0 dB〜+3.0 dB の間になります。0.0なら変化なしです。</p>
+<p>公式ドキュメントには、足音に向く値の目安はありません。筆者のおすすめの出発点は次のとおりです。</p>
+<table>
+<thead>
+<tr>
+<th>プロパティ</th>
+<th>筆者のおすすめの出発点</th>
+<th>範囲（公式の説明から計算）</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>random_pitch</td>
+<td>1.05</td>
+<td>約0.952〜1.05倍</td>
+</tr>
+<tr>
+<td>random_volume_offset_db</td>
+<td>2.0</td>
+<td>-2.0 dB〜+2.0 dB</td>
+</tr>
+</tbody>
+</table>
+<p>ここから、ゲームの中で実際に歩かせて耳で調整してください。</p>
+<h2>歩行に合わせて鳴らす（Timer を使う）</h2>
+<p>一定のリズムで歩くゲームなら、Timer で一定間隔に鳴らすのが簡単です。</p>
+<p>FootstepPlayer の隣に Timer を追加し、名前を「StepTimer」にします。Timer の <code>one_shot</code> は既定で false なので、<code>start()</code> 後は <code>timeout</code> のたびに自動で再スタートします。</p>
+<p>次のスクリプトは、FootstepPlayer と StepTimer の親ノード（プレイヤー）に付ける例です。プレイヤーにすでにスクリプトがある場合は、extends の行は既存のままにして、変数と関数だけを追記してください（以降のスクリプトも同じです）。</p>
+<pre><code class="language-gdscript">extends Node2D
+
+@onready var footstep_player: AudioStreamPlayer2D = $FootstepPlayer
+@onready var step_timer: Timer = $StepTimer
+
+func _ready() -&gt; void:
+    step_timer.wait_time = 0.35  # 足音の間隔（秒）。歩く速さに合わせて調整する
+    step_timer.timeout.connect(_on_step_timer_timeout)
+
+# 移動の処理から、歩いているかどうかを渡す
+func set_walking(walking: bool) -&gt; void:
+    if walking and step_timer.is_stopped():
+        footstep_player.play()
+        step_timer.start()
+    elif not walking and not step_timer.is_stopped():
+        step_timer.stop()
+
+func _on_step_timer_timeout() -&gt; void:
+    footstep_player.play()
+</code></pre>
+<p>歩き始めた瞬間に1歩目を鳴らし、あとは Timer に任せています。止まったら <code>stop()</code> で Timer を止めます。<code>wait_time</code> の0.35秒は例の値です。</p>
+<h2>歩行に合わせて鳴らす（アニメーションに合わせる）</h2>
+<p>歩行アニメーションがある場合は、足が地面に着くフレームで鳴らすと自然です。AnimationPlayer のメソッド呼び出しトラック（Call Method Track）を使うと、アニメーションの正確な時刻に関数を呼べます。</p>
+<p>まず、鳴らす関数を用意します。</p>
+<pre><code class="language-gdscript">extends Node2D
+
+@onready var footstep_player: AudioStreamPlayer2D = $FootstepPlayer
+
+func play_footstep() -&gt; void:
+    footstep_player.play()
+</code></pre>
+<ol>
+<li>AnimationPlayer で歩行アニメーションを開き、「Add Track」&gt;「Call Method Track」を選んで、上の関数を書いたスクリプトが付いているノード（プレイヤー）を選びます。</li>
+<li>足が着くフレームでタイムラインを右クリックし、「Insert Key」を選びます。</li>
+<li>ノードのメソッド一覧が出るので、<code>play_footstep</code> をダブルクリックしてキーを作ります。</li>
+<li>呼ぶメソッドや引数を変えたいときは、キーをクリックしてインスペクターで変更します。</li>
+</ol>
+<p><strong>注意：</strong> 安全のため、エディタでアニメーションをプレビューしているときは、メソッド呼び出しは実行されません。プレビューで音が鳴らないのは正常です。確認はゲームを実行して行ってください。</p>
+<h2>地面の種類ごとに切り替える</h2>
+<p>草の上と石の上で足音を変えたいときは、地面ごとに AudioStreamRandomizer を作り、鳴らす直前に <code>stream</code> を差し替えます。</p>
+<ol>
+<li>地面ごとに AudioStreamRandomizer を作り、ファイルとして保存します（例：<code>steps_grass.tres</code>、<code>steps_stone.tres</code>）。</li>
+<li>次のスクリプトの Grass Steps と Stone Steps に、それぞれをインスペクターで設定します。</li>
+</ol>
+<p>次のスクリプトの <code>play_footstep()</code> は、アニメーション版の <code>play_footstep()</code> を置き換えるものです。Timer 版で使う場合は、<code>footstep_player.play()</code> の代わりにこの関数を呼んでください。</p>
+<pre><code class="language-gdscript">extends Node2D
+
+@export var grass_steps: AudioStreamRandomizer
+@export var stone_steps: AudioStreamRandomizer
+
+var surface: StringName = &amp;&quot;grass&quot;
+
+@onready var footstep_player: AudioStreamPlayer2D = $FootstepPlayer
+
+func play_footstep() -&gt; void:
+    var randomizer: AudioStreamRandomizer = grass_steps
+    match surface:
+        &amp;&quot;stone&quot;:
+            randomizer = stone_steps
+    if randomizer == null:
+        return
+    if footstep_player.stream != randomizer:
+        footstep_player.stream = randomizer
+    footstep_player.play()
+</code></pre>
+<p><code>surface</code> は、地面を判定する処理から書き換えてください。差し替えは <code>play()</code> の直前に行う形にしています。再生中に <code>stream</code> を差し替えたときの挙動は、この記事では扱いません。</p>
+<h3>コードで AudioStreamRandomizer を作る場合</h3>
+<p>エディタを使わず、スクリプトで組み立てることもできます。<code>add_stream()</code> の第1引数に負の値を渡すと、プールの末尾に追加されます。</p>
+<pre><code class="language-gdscript">func make_footstep_randomizer(sounds: Array[AudioStream]) -&gt; AudioStreamRandomizer:
+    var randomizer := AudioStreamRandomizer.new()
+    for sound in sounds:
+        randomizer.add_stream(-1, sound)
+    randomizer.playback_mode = AudioStreamRandomizer.PLAYBACK_RANDOM_NO_REPEATS
+    randomizer.random_pitch = 1.05
+    randomizer.random_volume_offset_db = 2.0
+    return randomizer
+</code></pre>
+<p><code>add_stream()</code> の第3引数（重み）は省略すると1.0です。あとから重みを変えるときは <code>set_stream_probability_weight(index, weight)</code> を使います。</p>
+<h2>足音が途中で切れるとき（max_polyphony）</h2>
+<p>AudioStreamPlayer2D の <code>max_polyphony</code>（同時に鳴らせる音の最大数）は既定値が1です。上限に達したあとに鳴らすと、最も古い音が切られます。足音の余韻が次の1歩で切れるのが気になる場合は、<code>max_polyphony</code> を増やします。筆者のおすすめの出発点は2です。</p>
+<pre><code class="language-gdscript">footstep_player.max_polyphony = 2
+</code></pre>
+<h2>よくあるトラブル</h2>
+<p><strong>毎回同じ音しか鳴らない。</strong> プールに音が1つしかないと、どのモードでも常に同じ音が鳴ります。<code>streams_count</code> と各要素の Stream を確認してください。</p>
+<p><strong>ピッチがまったく変わらない。</strong> <code>random_pitch</code> が既定値の1.0のままだと変化しません（<code>random_pitch_semitones</code> が0.0の場合も同じです）。</p>
+<p><strong>アニメーションのプレビューで足音が鳴らない。</strong> メソッド呼び出しトラックは、エディタでのプレビュー中は実行されません。ゲームを実行して確認します。</p>
+<p><strong>足音の後ろが切れる。</strong> <code>max_polyphony</code> が1のままだと、次の音で前の音が切られます。</p>
+<div class="boxwrap"><a class="box own" href="https://inaruna3565.itch.io/sfx-forge" target="_blank" rel="noopener"><span class="tag">当サイト運営者のツール（販売中）</span><strong>SFX Forge — UI効果音デザイナー</strong><span>35種類のUI操作（決定、キャンセル、ホバーなど）の効果音をブラウザで作り、WAVで一括書き出しできるツール。書き出した音は商用でも使えます（効果音集としての再配布はできません）。</span><span class="go">itch.ioで見る →</span></a></div></article>
+</main>
+<footer><div class="in">
+<p><a href="../../about/">運営者情報</a><a href="../../privacy/">プライバシーポリシー・免責事項</a></p>
+
+<p>&copy; 2026 ゲーム音のどうぐ箱</p>
+</div></footer>
+</body>
+</html>
