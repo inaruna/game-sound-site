@@ -20,3 +20,7 @@
 - 2026-12-09：新しい記事2本を書いた。unity-sfx-voice-limit（Unity 6で同じ効果音の同時発音数と最短再生間隔を制限するコンポーネントと対策の比較表）と godot-footstep-randomizer（Godot 4.7のAudioStreamRandomizerの設定、playback_modeの比較、random_pitchの倍率範囲表、GDScript例）。事実はUnity 6.0とGodot 4.7の公式ドキュメントで確認し、C#はスタブでのコンパイルとシミュレーション、GDScriptはgdparseで構文を確認した（Godot本体での--check-onlyは未実施）。
 - 2026-12-09：責任者の判定（1回目）で2本とも公開可（基準1〜7すべて適）。2本を公開した。注記：UnityのAudio設定のメニューパスは英語版（Edit > Editor）と韓国語版（Edit > Project Settings）で表記が割れており、今後の更新候補。
 - 2026-12-09：楽天アフィリエイトの有効化は今回は見送り（11-11・11-18の調査で自作のhgcリンクを可とする根拠がなく、残る確認には楽天の管理画面へのログインが必要なため、新しい確認ができなかった）。RAKUTEN_ID_PENDING のまま。
+- 2026-12-16：新しい記事1本（rpgmaker-mz-sound-replace：RPGツクールMZの効果音・BGMの差し替え手順、LOOPSTART・LOOPLENGTHの計算例とタグ付け、チェック表）を書いた。事実は公式マニュアル・ガイド・APIドキュメントで確認し、ffmpegのコマンドは6.1.1で実行した（ツクールMZ本体での再生は未実施）。技術検証で、タグ付きのoggは -metadata だけでは上書きされないとわかり、-metadata:s:a に直した。
+- 2026-12-16：責任者の判定（1回目）で公開可（基準1〜7すべて適）。rpgmaker-mz-sound-replace を公開した。
+- 2026-12-16：公開済み記事の更新はなし。unity-sfx-voice-limit のメニューパスはUnity 6.0版の公式マニュアルと一致し、更新不要だった（6.6版のページだけ Edit > Editor と表記）。free-sfx-commercial は効果音ラボと魔王魂の規約ページを開けず、確認できなかったため見送り、更新候補に残した。
+- 2026-12-16：楽天アフィリエイトの有効化は今回は見送り（過去の調査で自作のhgcリンクを可とする根拠がなく、残る確認には楽天の管理画面へのログインが必要なため、新しい調査はしていない）。RAKUTEN_ID_PENDING のまま。
