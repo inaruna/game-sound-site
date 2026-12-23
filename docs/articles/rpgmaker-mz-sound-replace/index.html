@@ -4,10 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>RPGツクールMZで効果音・BGMを差し替える方法｜ループタグの計算とチェック表｜ゲーム音のどうぐ箱</title>
-<meta name="description" content="RPGツクールMZで、カーソル音・決定音・戦闘曲・イベントの効果音を差し替える手順を解説。設定場所の早見表、ogg変換、イントロ付きBGM用のLOOPSTART・LOOPLENGTHの計算とタグ付け、鳴らないときのチェック表も。">
+<meta name="description" content="RPGツクールMZで、カーソル音・決定音・戦闘曲・マップの曲・イベントの効果音を差し替える手順を解説。設定場所の早見表、ogg変換、イントロ付きBGM用のLOOPSTART・LOOPLENGTHの計算とタグ付け、鳴らないときのチェック表も。">
 <link rel="canonical" href="https://inaruna.github.io/game-sound-site/articles/rpgmaker-mz-sound-replace/">
 <meta property="og:title" content="RPGツクールMZで効果音・BGMを差し替える方法｜ループタグの計算とチェック表｜ゲーム音のどうぐ箱">
-<meta property="og:description" content="RPGツクールMZで、カーソル音・決定音・戦闘曲・イベントの効果音を差し替える手順を解説。設定場所の早見表、ogg変換、イントロ付きBGM用のLOOPSTART・LOOPLENGTHの計算とタグ付け、鳴らないときのチェック表も。">
+<meta property="og:description" content="RPGツクールMZで、カーソル音・決定音・戦闘曲・マップの曲・イベントの効果音を差し替える手順を解説。設定場所の早見表、ogg変換、イントロ付きBGM用のLOOPSTART・LOOPLENGTHの計算とタグ付け、鳴らないときのチェック表も。">
 <meta property="og:type" content="article">
 <meta property="og:url" content="https://inaruna.github.io/game-sound-site/articles/rpgmaker-mz-sound-replace/">
 <link rel="stylesheet" href="../../assets/style.css">
@@ -18,7 +18,7 @@
 <nav><a href="../../tools/game-audio-calc/">ツール</a><a href="../../#articles">記事</a></nav>
 </div></header>
 <main>
-<article><h1>RPGツクールMZで効果音・BGMを差し替える方法｜ループタグの計算とチェック表</h1><p class="pr">【PR】この記事には、当サイト運営者が販売している商品の紹介が含まれます。</p><div class="meta">公開日：2026-12-16</div><p>RPGツクールMZの音は、次の3ステップで差し替えられます。</p>
+<article><h1>RPGツクールMZで効果音・BGMを差し替える方法｜ループタグの計算とチェック表</h1><p class="pr">【PR】この記事には、当サイト運営者が販売している商品の紹介が含まれます。</p><div class="meta">公開日：2026-12-16　更新日：2026-12-23</div><p>RPGツクールMZの音は、次の3ステップで差し替えられます。</p>
 <ol>
 <li>音声ファイルを Ogg Vorbis（<code>.ogg</code>）で用意します。</li>
 <li>プロジェクトの <code>audio</code> フォルダの中の、種類に合うフォルダにコピーします。</li>
@@ -55,7 +55,7 @@
 </tr>
 <tr>
 <td>マップの曲</td>
-<td>マップごとの設定（この記事では扱いません）</td>
+<td>［マップの設定］の「BGM自動演奏/BGS自動演奏」（マップツリービューで右クリック→［編集］）</td>
 </tr>
 <tr>
 <td>イベント中の効果音や曲</td>
@@ -117,6 +117,13 @@
 <li>［オーディオの選択］が開くので、追加したファイルを選びます。</li>
 </ol>
 <p>ここで変えた音は、ゲーム全体で使われます。設定できる内容は、公式ガイドの<a href="https://rpgmakerofficial.com/product/mz/guide/db/sys.html">システムのページ</a>で確認できます。</p>
+<h3>マップの曲は［マップの設定］で</h3>
+<ol>
+<li>マップツリービューで、曲を変えたいマップ名を右クリックし、［編集］を選びます。［マップの設定］が開きます。</li>
+<li>「BGM自動演奏/BGS自動演奏」を有効にして、このマップに移動したときに流れる曲と背景音を選びます。</li>
+</ol>
+<p>新しいマップを作るときは、右クリック→［新規］でも同じ画面が開きます。その手順は公式ガイドの<a href="https://rpgmakerofficial.com/product/mz/guide/map/new-map.html">新しいマップを作る</a>に、［編集］で開く手順は公式ガイドの<a href="https://rpgmakerofficial.com/product/mz/guide/map-en/set.html">マップ全体に出現する敵を設定する</a>の中に載っています。英語版ヘルプでは、この画面は <a href="https://rpgmakerofficial.com/product/MZ_help-en/01_07_03.html">Map Properties</a> です。</p>
+<p>その Map Properties のページによると、マップと戦闘のBGMが同じなら、マップと戦闘を切り替えても曲は止まりません。</p>
 <h3>イベントの音はイベントコマンドで</h3>
 <p>音に関する主なコマンドは次のとおりです。名前は公式の<a href="https://rpgmakerofficial.com/product/mz/plugin/javascript/script_reference/eventcode.pdf">イベントコードの表（PDF）</a>に合わせました。</p>
 <table>
@@ -156,6 +163,7 @@
 <li><strong>左右のバランス</strong>：-100〜100。マイナスで左寄り、プラスで右寄りになります。</li>
 </ul>
 <p>フェードアウトの時間は1〜60秒で指定します。</p>
+<p>「SEの停止」は、鳴っているSEをすべて止めます。設定する値はないので、止めるSEを選ぶことはできません（<a href="https://rpgmakerofficial.com/product/MZ_help-en/01_10_11.html">英語版ヘルプのコマンド説明</a>の Stop SE より）。</p>
 <h2 id="loop">イントロ付きBGMをループさせる</h2>
 
 <p>ツクールMZは、oggファイルに LOOPSTART と LOOPLENGTH のタグがあると、その範囲をくり返します。タグがないときは、曲全体がくり返しの範囲になり、曲の頭に戻ります。LOOPSTART だけで LOOPLENGTH がない場合も同じです。</p>
@@ -255,7 +263,7 @@ LOOPLENGTH = ループ部分の小節数 × 4 × 60 ÷ BPM × サンプルレー
 </tr>
 <tr>
 <td>SEが重なってうるさい</td>
-<td>SEは重なって鳴るのが仕様。前の音を止めたいときは、先に「SEの停止」を実行する</td>
+<td>SEは重なって鳴るのが仕様。前の音を止めたいときは、先に「SEの停止」を実行する（鳴っているSEはすべて止まる）</td>
 </tr>
 <tr>
 <td>SEで（なし）を選んでも音が止まらない</td>
@@ -279,7 +287,7 @@ LOOPLENGTH = ループ部分の小節数 × 4 × 60 ÷ BPM × サンプルレー
 <h2>まとめ</h2>
 <ul>
 <li>音は Ogg Vorbis で用意し、<code>audio</code> の中の種類に合うフォルダに入れます。</li>
-<li>ゲーム全体で使う音はデータベース、場面ごとの音はイベントコマンドで選びます。</li>
+<li>ゲーム全体で使う音はデータベース、マップごとの曲は［マップの設定］、場面ごとの音はイベントコマンドで選びます。</li>
 <li>イントロ付きBGMは、LOOPSTART に開始位置、LOOPLENGTH に長さをサンプル数で入れます。サンプルレートを変えたら計算し直します。</li>
 </ul>
 <div class="boxwrap"><a class="box own" href="https://inaruna3565.itch.io/sfx-forge" target="_blank" rel="noopener"><span class="tag">当サイト運営者のツール（販売中）</span><strong>SFX Forge — UI効果音デザイナー</strong><span>35種類のUI操作（決定、キャンセル、ホバーなど）の効果音をブラウザで作り、WAVで一括書き出しできるツール。書き出した音は商用でも使えます（効果音集としての再配布はできません）。</span><span class="go">itch.ioで見る →</span></a></div></article>
