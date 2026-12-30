@@ -1,0 +1,603 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ゲームの効果音の音量をそろえる方法｜LUFS・dBFSの違いとffmpegで測ってゲインを計算する手順｜ゲーム音のどうぐ箱</title>
+<meta name="description" content="効果音ごとに聞こえる大きさがバラバラになる問題を、ラウドネス（LUFS）で測ってそろえる方法を解説します。dBFS・LUFS・LU・dBTPの違い、ゲーム向け推奨値の一例、ffmpegのebur128で測った値を表にして「目標−測定＝ゲイン」でvolumeを計算する手順と、前後の無音と短い音を同じ条件で測る方法まで。">
+<link rel="canonical" href="https://inaruna.github.io/game-sound-site/articles/game-sfx-loudness/">
+<meta property="og:title" content="ゲームの効果音の音量をそろえる方法｜LUFS・dBFSの違いとffmpegで測ってゲインを計算する手順｜ゲーム音のどうぐ箱">
+<meta property="og:description" content="効果音ごとに聞こえる大きさがバラバラになる問題を、ラウドネス（LUFS）で測ってそろえる方法を解説します。dBFS・LUFS・LU・dBTPの違い、ゲーム向け推奨値の一例、ffmpegのebur128で測った値を表にして「目標−測定＝ゲイン」でvolumeを計算する手順と、前後の無音と短い音を同じ条件で測る方法まで。">
+<meta property="og:type" content="article">
+<meta property="og:url" content="https://inaruna.github.io/game-sound-site/articles/game-sfx-loudness/">
+<link rel="stylesheet" href="../../assets/style.css">
+</head>
+<body>
+<header class="top"><div class="in">
+<a class="logo" href="../../">ゲーム音のどうぐ箱</a>
+<nav><a href="../../tools/game-audio-calc/">ツール</a><a href="../../#articles">記事</a></nav>
+</div></header>
+<main>
+<article><h1>ゲームの効果音の音量をそろえる方法｜LUFS・dBFSの違いとffmpegで測ってゲインを計算する手順</h1><div class="meta">公開日：2026-12-30</div><p>フリー素材や自作の効果音を混ぜて使っていると、ある音だけ妙に大きい、別の音は小さくて聞こえない、ということがよく起きます。波形のピークをそろえても、聞こえる大きさはそろわないことがあります。</p>
+<p>この記事では、まず音量を表す単位（dBFS・LUFS・LU・dBTP）を整理し、ゲーム全体の音量の目安として公開されている値を紹介します。そのうえで、ffmpeg で効果音のラウドネスを測って表にし、<strong>「目標 − 測定 ＝ 足すゲイン」</strong> で補正量（ゲイン＝音量を上げ下げする量、dB）を計算する手順を説明します。</p>
+<p>※ITU-R BS.1770-5（2023年11月）、EBU R 128-2023、EBU Tech 3341-2023・Tech 3342-2011、IESD の推奨値の文書（2015年版）、ffmpeg 公式のフィルタドキュメント、Godot 公式ドキュメント（Audio buses）、Unity 6.2 のマニュアルで確認した内容です（2026年12月時点）。ffmpeg のコマンドと測定値は、ffmpeg 6.1.1 で実行して確かめました（一部は 9.0.2 でも同じ結果になることを確認）。</p>
+<h2>ピークをそろえても大きさがそろわない理由</h2>
+<p>効果音の「大きさ」には、2つの見方があります。</p>
+<ul>
+<li><strong>ピーク</strong>：波形のいちばん高いところ。音割れ（クリッピング）するかどうかに関係します。</li>
+<li><strong>ラウドネス</strong>：人が聞いて感じる大きさに近づけた尺度。ITU-R BS.1770 では、周波数ごとの重み付け（K 特性）をかけてから平均して測ります。</li>
+</ul>
+<p>この記事のために合成した4つの効果音（剣を振る音、回復の音、草の足音、爆発）を ffmpeg で測ると、「ラウドネス（I）− True Peak」は -10.3〜-19.0 の範囲に散らばりました。つまり、4つのピークを同じ値にそろえても、ラウドネスは最大で 8.7 LU 違う計算になります（測定値は後の「計算例」の表）。</p>
+<p>ピークをそろえる「ノーマライズ」はクリッピングを防ぐには役立ちますが、聞こえる大きさをそろえるには、ラウドネスで測る必要があります。</p>
+<h2>用語の整理</h2>
+<table>
+<thead>
+<tr>
+<th>用語</th>
+<th>意味</th>
+<th>この記事での使いどころ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>dBFS</td>
+<td>デジタルで出せる最大値（フルスケール）を 0 とした dB。ffmpeg の volumedetect は、最大のPCM値（デジタル音声のサンプルの値）に対する dB で、mean_volume（RMS＝平均的な大きさ）と max_volume（サンプル単位の最大）を出す</td>
+<td>ピークの確認</td>
+</tr>
+<tr>
+<td>LKFS / LUFS</td>
+<td>ITU-R BS.1770 で測るラウドネスの単位。EBU R 128 は LUFS（Loudness Units, referenced to Full Scale）を導入し、BS.1770 の LKFS と等価としている</td>
+<td>ラウドネスの測定値</td>
+</tr>
+<tr>
+<td>LU</td>
+<td>ラウドネスの差や幅を表す単位（Loudness Unit）</td>
+<td>許容差、LRA</td>
+</tr>
+<tr>
+<td>dBTP</td>
+<td>True Peak（トゥルーピーク）。フルスケール基準のピークを、オーバーサンプリング（サンプルの間を補って細かくすること）して求めたもの</td>
+<td>音割れの余裕の確認</td>
+</tr>
+</tbody>
+</table>
+<p>BS.1770 では、LKFS の単位はデシベルと等価とされています。つまり、<strong>信号を 1 dB 上げると、ラウドネスの読みも 1 上がります</strong>。これが、あとで出てくる「目標 − 測定 ＝ ゲイン」の計算の根拠です。</p>
+<h3>Integrated（I）の求め方の概要（BS.1770）</h3>
+<p>ITU-R BS.1770-5 では、Integrated（全体の平均的なラウドネス）をおおまかに次のように求めます。</p>
+<ol>
+<li>2段の K 特性フィルタ（シェルビングフィルタとハイパスフィルタ）をかける。1段目は、頭を剛体の球とみなしたときの音響効果をモデル化したもの。</li>
+<li>400 ms のブロック（ゲーティングブロック）に分ける。隣のブロックとは 75% 重なる。</li>
+<li>-70 LKFS 未満のブロックを除外する（絶対ゲート）。</li>
+<li>残りのラウドネスから -10 dB 未満のブロックをさらに除外する（相対ゲート）。</li>
+</ol>
+<p>True Peak は、48 kHz の入力なら 4 倍にオーバーサンプリング（192 kHz）して求めます。96 kHz の入力なら 2 倍です。</p>
+<h3>M・S・I・LRA</h3>
+<p>EBU Tech 3341・Tech 3342 では、メーターが表示する値を次のように定めています。</p>
+<table>
+<thead>
+<tr>
+<th>表示</th>
+<th>名前</th>
+<th>中身</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>M</td>
+<td>Momentary Loudness</td>
+<td>長さ 0.4 秒の窓で測る</td>
+</tr>
+<tr>
+<td>S</td>
+<td>Short-term Loudness</td>
+<td>長さ 3 秒の窓で測る</td>
+</tr>
+<tr>
+<td>I</td>
+<td>Integrated Loudness</td>
+<td>BS.1770 のゲーティングを使って全体を測る</td>
+</tr>
+<tr>
+<td>LRA</td>
+<td>Loudness Range</td>
+<td>ラウドネスのばらつき（LU）。Short-term の値の分布の 10 パーセンタイルと 95 パーセンタイルの差</td>
+</tr>
+</tbody>
+</table>
+<h2>ゲーム全体の音量の目安</h2>
+<h3>放送の基準：EBU R 128</h3>
+<p>EBU R 128-2023 は放送番組のための勧告で、本文はゲームには触れていません。参考までに主な値を挙げます。改訂されることがある勧告なので、最新版は EBU の公式ページで確認してください。</p>
+<ul>
+<li>番組ラウドネスの目標値：<strong>-23.0 LUFS</strong></li>
+<li>True Peak：<strong>-1 dBTP</strong> を超えない（制作時）</li>
+<li>LRA は、1分より短い番組には使わないよう注意書きがある</li>
+</ul>
+<h3>ゲーム向けに公開されている推奨値の一例（IESD、2015年版）</h3>
+<p>ゲーム向けには、「IESD」（正式名称は文書内に書かれていません）がメンバーと関係者の合意としてまとめた推奨値の文書（v.03.02、2015年3月11日付）が audiogang.org で公開されています。<strong>ゲーム機メーカーが定めた規格ではなく、推奨値の一例</strong>です。2015年の文書なので、使う前に公開元で最新の情報を確認してください。</p>
+<table>
+<thead>
+<tr>
+<th>対象</th>
+<th>平均ラウドネスの推奨</th>
+<th>許容差</th>
+<th>そのほか</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Sony・Microsoft・Nintendo の据え置き機向けタイトル</td>
+<td>-24 LUFS</td>
+<td>±2 LU</td>
+<td>True Peak は -1 dBTP を超えない</td>
+</tr>
+<tr>
+<td>モバイル・携帯機向けタイトル</td>
+<td>-16 LUFS</td>
+<td>±2 LU</td>
+<td>LRA は 10〜15 LU</td>
+</tr>
+</tbody>
+</table>
+<p>測定は ITU-R BS.1770-3 に準拠したメーターで行うとされています。何分間のプレイを測るかは、文書には書かれていません。</p>
+<p>これらは<strong>ゲーム全体の平均ラウドネス</strong>の目安です。効果音を1つずつ何 LUFS にするかを示したものではありません。この記事では、効果音同士の大きさを<strong>相対的に</strong>そろえる方法を扱います。</p>
+<h2>ffmpeg で測る</h2>
+<h3>ebur128 でラウドネスを測る</h3>
+<p>ffmpeg の <code>ebur128</code> は「EBU R128 scanner filter」で、M・S・I・LRA を測ります。公式ドキュメントの解析の例は次のとおりです。</p>
+<pre><code>ffmpeg -nostats -i input.mp3 -filter_complex ebur128 -f null -
+</code></pre>
+<p><code>peak</code> オプション（既定は none）に <code>true</code> を指定すると True Peak も測れます。効果音を測る場合は、次のようにします。</p>
+<pre><code>ffmpeg -nostats -i sword.wav -filter_complex ebur128=peak=true -f null -
+</code></pre>
+<p>実行すると、0.1 秒ごとの値が並んだあと、最後に次のような集計（Summary）が出ます（合成した剣を振る音、ffmpeg 6.1.1）。</p>
+<pre><code>  Integrated loudness:
+    I:         -18.0 LUFS
+    Threshold: -28.9 LUFS
+
+  Loudness range:
+    LRA:         0.0 LU
+    Threshold:   0.0 LUFS
+    LRA low:     0.0 LUFS
+    LRA high:    0.0 LUFS
+
+  True peak:
+    Peak:       -4.6 dBFS
+</code></pre>
+<p>読むのは次の2つです。</p>
+<ul>
+<li><strong>Integrated loudness の I</strong>：ラウドネス（この例では -18.0 LUFS）</li>
+<li><strong>True peak の Peak</strong>：True Peak の値（この例では -4.6）。単位は dBFS と表示されますが、<code>peak=true</code> で測った True Peak です。この記事の表では dBTP と書きます。</li>
+</ul>
+<p>0.1 秒ごとの行が不要なら、<code>ebur128=peak=true:framelog=quiet</code> にすると集計だけが出ます。主なオプションは次のとおりです。</p>
+<table>
+<thead>
+<tr>
+<th>オプション</th>
+<th>既定値</th>
+<th>内容</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>peak</code></td>
+<td>none</td>
+<td>none／sample／true。組み合わせも可</td>
+</tr>
+<tr>
+<td><code>meter</code></td>
+<td>9</td>
+<td>メーターの目盛り（EBU +9）。18 も指定できる</td>
+</tr>
+<tr>
+<td><code>target</code></td>
+<td>-23 LUFS</td>
+<td>表示の基準レベル</td>
+</tr>
+<tr>
+<td><code>framelog</code></td>
+<td>info として動く</td>
+<td>quiet／info／verbose</td>
+</tr>
+<tr>
+<td><code>dualmono</code></td>
+<td>false</td>
+<td>ステレオで再生するモノラル音声の補正</td>
+</tr>
+</tbody>
+</table>
+<p><strong>モノラルの素材の注意</strong>：合成した剣を振る音（モノラル）は、<code>dualmono=false</code>（既定）で I が -18.0 LUFS、<code>dualmono=true</code> で -15.0 LUFS と、3 dB 違いました。モノラルとステレオの素材が混ざっていても、すべての音を同じ設定で測ってください。</p>
+<h3>volumedetect でピークを確認する</h3>
+<p><code>volumedetect</code> はパラメータのないフィルタで、入力の終わりに mean_volume（RMS）と max_volume（サンプル単位の最大）を出します。どちらも最大のPCM値に対する dB です。公式の例の解説では、max_volume が -4 dB なら、+4 dB まではクリップしないとされています。対応しているのは 16 ビット符号付き整数のサンプルだけで、必要なら変換されます。</p>
+<pre><code>ffmpeg -i sword.wav -af volumedetect -f null -
+</code></pre>
+<p>実行すると、最初に <code>n_samples: 0</code> だけの行が出ることがあります（ffmpeg 6.1.1・9.0.2 で確認）。これは無視して、そのあとの n_samples が 0 でないブロックの mean_volume と max_volume を読みます。合成した剣を振る音では、mean_volume -23.5 dB、max_volume -5.2 dB でした。</p>
+<p>同じ音の ebur128 の True Peak は -4.6 で、max_volume より 0.6 dB 高く出ました。サンプルの値だけを見るとピークを低く見積もることがあるので、上限の確認には True Peak を使います。</p>
+<h2>測る条件をそろえる（前後の無音と短い効果音）</h2>
+<h3>400 ms 未満の音はそのままでは測れない</h3>
+<p>BS.1770 のゲーティングブロックは 400 ms です。実際に、1 kHz のサイン波を長さだけ変えて <code>ebur128=peak=true</code> で測ると、次のようになりました（ffmpeg 6.1.1・9.0.2 で同じ結果）。</p>
+<table>
+<thead>
+<tr>
+<th>長さ</th>
+<th>集計の I</th>
+<th>Momentary（M）</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>100／200／300／399 ms</td>
+<td>-70.0 LUFS</td>
+<td>計算されない</td>
+</tr>
+<tr>
+<td>400／401／500／800／1000 ms</td>
+<td>-27.1 LUFS</td>
+<td>0.4 秒の時点から -27.1</td>
+</tr>
+</tbody>
+</table>
+<p><strong>400 ms より短いファイルでは、I は -70.0 LUFS と表示されます</strong>。エラーや警告は出ませんが、実際の大きさを表す値ではありません。Momentary（M）も計算されません。150 ms のクリック音と 250 ms の打撃音でも同じでした。このとき Summary の I の下の Threshold は 0.0 LUFS と表示されるので、見分ける手がかりになります。</p>
+<p>また、S の窓は 3 秒なので、<strong>3 秒未満のファイルでは S と LRA は計算されず、LRA は 0.0 LU と表示されます</strong>。効果音1つずつの LRA は見なくてかまいません。</p>
+<h3>前後の無音で I が変わる</h3>
+<p>400 ms 以上の音でも、<strong>ファイルの前後にある無音の長さで I が変わります</strong>。合成した音の末尾に無音を足して測ると、次のようになりました（ffmpeg 6.1.1）。</p>
+<table>
+<thead>
+<tr>
+<th>効果音（合成）</th>
+<th>そのまま</th>
+<th>末尾に 0.1 秒足す</th>
+<th>0.2 秒</th>
+<th>0.5 秒</th>
+<th>3 秒</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>足音（草、0.6 秒）</td>
+<td>-27.8</td>
+<td>-28.0</td>
+<td>-28.9</td>
+<td>-28.9</td>
+<td>-28.9</td>
+</tr>
+<tr>
+<td>回復の音（1.5 秒）</td>
+<td>-10.8</td>
+<td>-10.8</td>
+<td>-10.8</td>
+<td>-11.1</td>
+<td>-11.1</td>
+</tr>
+<tr>
+<td>剣を振る音（0.8 秒）</td>
+<td>-18.0</td>
+<td>-18.0</td>
+<td>-18.0</td>
+<td>-18.0</td>
+<td>-18.0</td>
+</tr>
+</tbody>
+</table>
+<p>（I の単位は LUFS）</p>
+<p>ゲーティングブロック（0.4 秒）は 0.1 秒ずつずらして作られるので、末尾に無音があると、消えていく音の尾を含むブロックが増え、それが平均に入って I が下がります。音から 0.4 秒以上離れたブロックは無音だけになり、絶対ゲートで除かれます。そのため、今回の6つの音ではすべて、<strong>末尾に 0.5 秒以上の無音があれば、それ以上足しても I は変わりませんでした</strong>。</p>
+<p>先頭の無音でも I は変わります。250 ms の打撃音（末尾に 1 秒の無音を足したもの）の先頭に無音を足すと、0 ms で -29.2、100 ms で -26.3 と、2.9 LU 違いました。ブロックの区切りと音の位置の関係が変わるためです。</p>
+<p>フリー素材は、前後の無音の長さがまちまちです。そのまま測ると、同じ音でも測り方しだいで値が 1〜3 LU ずれることがあります。</p>
+<h3>すべての音を同じ条件で測る</h3>
+<p>比べる音は、<strong>すべて同じ条件にそろえてから</strong>測ります。この記事では、次の条件にします。</p>
+<ol>
+<li>先頭の無音を、同じしきい値で切る（<code>silenceremove=start_periods=1:start_threshold=-70dB</code>）</li>
+<li>末尾に 0.5 秒の無音を足す（<code>apad=pad_dur=0.5</code>）</li>
+<li>ebur128 で測る</li>
+</ol>
+<pre><code>ffmpeg -nostats -i footstep_grass.wav -filter_complex &quot;silenceremove=start_periods=1:start_threshold=-70dB,apad=pad_dur=0.5,ebur128=peak=true&quot; -f null -
+</code></pre>
+<p>先頭の無音（0／100／200 ms）と末尾の無音（0／0.3／1.0 秒）を組み合わせた9通りのファイルで試すと、そのまま測った値はばらつきましたが、この条件で測った値は9通りすべて同じになりました。</p>
+<table>
+<thead>
+<tr>
+<th>効果音（合成）</th>
+<th>そのまま測った I（9通り）</th>
+<th>条件をそろえた I（9通り）</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>足音（草、0.6 秒）</td>
+<td>-27.8〜-29.0</td>
+<td>すべて -28.4</td>
+</tr>
+<tr>
+<td>回復の音（1.5 秒）</td>
+<td>-10.8〜-11.4</td>
+<td>すべて -11.1</td>
+</tr>
+<tr>
+<td>打撃（250 ms）</td>
+<td>-70.0／-26.3／-29.2</td>
+<td>すべて -29.2</td>
+</tr>
+</tbody>
+</table>
+<p>（I の単位は LUFS、ffmpeg 6.1.1。足音が -28.9 ではなく -28.4 になるのは、元のファイルの頭にある 20 ms の無音を silenceremove が切るためです）</p>
+<p>この条件なら、<strong>400 ms 未満の音もそのまま同じ方法で測れます</strong>（250 ms の打撃音で -29.2、150 ms のクリック音で -34.5）。短い音だけ別の指標で測ると、長い音の I と同じ表で比べられなくなるので、すべての音をこの条件で測ってください。</p>
+<p>しきい値の注意：実際の素材は、頭が完全な無音（デジタルのゼロ）ではなく、小さなノイズが入っていることがあります。切るしきい値（-70 dB、-60 dB など）で結果が変わりうるので、<strong>全ファイルで同じしきい値</strong>にしてください。ピーク（True Peak）は、前後の無音に関係なく測れます。</p>
+<h2>測った値を表にしてゲインを計算する</h2>
+<p>ここからが本題です。効果音を測って表にし、目標との差から補正量を計算します。</p>
+<h3>手順</h3>
+<ol>
+<li>ゲームで使う効果音を、UI・攻撃・足音・環境音などの種類ごとに並べます。</li>
+<li><strong>基準にする効果音を1つ決めます</strong>。ゲーム内でちょうどよい大きさに聞こえている音を選び、その I を「目標」にします。</li>
+<li>基準の音を含むすべての効果音を、前の節の条件（先頭の無音を切り、末尾に 0.5 秒足す）で ebur128 で測り、I と True Peak を表に書きます。</li>
+<li>「目標 − 測定」で、足すゲイン（dB）を計算します。</li>
+<li>「補正後の True Peak ＝ 測定した True Peak ＋ ゲイン」を計算し、上限を超えないか確かめます。</li>
+<li>ffmpeg の <code>volume</code> でゲインをかけ、同じ条件でもう一度測って確かめます。</li>
+</ol>
+<p>目標を固定の LUFS ではなく「基準の音」にしているのは、効果音1つずつの公式な目安が、一次情報では見つからなかったためです。基準の音をゲーム内で聞いて決めておけば、ほかの音はそれに合わせるだけで済みます（筆者の評価）。</p>
+<p>なお、ebur128 と後で出てくる loudnorm の内部の測定では、同じファイルでも最大 0.15 LU ほど値が違いました（ffmpeg 6.1.1）。表は1つの方法（この記事では ebur128）で測った値でそろえます。</p>
+<h3>計算例</h3>
+<p>次の表は、この記事のために<strong>合成した音で測った例</strong>です（実際の効果音素材を測ったものではありません。48 kHz・16 bit・モノラル、ffmpeg 6.1.1）。I は前の節の条件（先頭の無音を -70 dB で切り、末尾に 0.5 秒の無音を足す）で測りました。目標は、基準にした「剣を振る音」の -18.0 LUFS です。True Peak の上限は、EBU R 128 と、IESD の据え置き機向けの推奨値にある -1 dBTP を目安にします。</p>
+<table>
+<thead>
+<tr>
+<th>効果音（合成）</th>
+<th>長さ</th>
+<th>測定 I</th>
+<th>測定 True Peak</th>
+<th>ゲイン（目標 − 測定）</th>
+<th>補正後の True Peak（計算値）</th>
+<th>判定</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>剣を振る音（基準）</td>
+<td>0.8 秒</td>
+<td>-18.0 LUFS</td>
+<td>-4.6 dBTP</td>
+<td>0 dB</td>
+<td>-4.6 dBTP</td>
+<td>そのまま</td>
+</tr>
+<tr>
+<td>回復の音</td>
+<td>1.5 秒</td>
+<td>-11.1 LUFS</td>
+<td>-0.8 dBTP</td>
+<td>-6.9 dB</td>
+<td>-7.7 dBTP</td>
+<td>OK</td>
+</tr>
+<tr>
+<td>足音（草）</td>
+<td>0.6 秒</td>
+<td>-28.4 LUFS</td>
+<td>-11.0 dBTP</td>
+<td>+10.4 dB</td>
+<td>-0.6 dBTP</td>
+<td>上限超え</td>
+</tr>
+<tr>
+<td>爆発</td>
+<td>2.4 秒</td>
+<td>-20.5 LUFS</td>
+<td>-1.5 dBTP</td>
+<td>+2.5 dB</td>
+<td>+1.0 dBTP</td>
+<td>上限超え</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>回復の音：-18.0 − (-11.1) ＝ -6.9 dB。下げるので、ピークの心配はありません。</li>
+<li>足音：-18.0 − (-28.4) ＝ +10.4 dB。補正後の True Peak は -11.0 ＋ 10.4 ＝ -0.6 dBTP で、上限の -1 dBTP を少し超えます。</li>
+<li>爆発：+2.5 dB 上げると、True Peak が -1.5 ＋ 2.5 ＝ +1.0 dBTP になり、上限を超えます。</li>
+</ul>
+<p>なお、同じ足音を無音の条件をそろえずにそのまま測ると -27.8 LUFS で、ゲインは +9.8 dB、補正後の True Peak は -1.2 dBTP となり「OK」と判定されます。<strong>測る条件で判定が変わる</strong>ので、表の上には測った条件を書いておきます。</p>
+<p>ゲインをかけたあとの値について：これまでの検証では、クリップしない範囲で、測り直した I と True Peak はゲインの分だけ計算どおりに動きました。一方、爆発に +2.5 dB をかけて 16 bit の WAV に書き出すと、フルスケールを超えた部分がクリップし、測り直した True Peak は計算の +1.0 ではなく 0.0 になりました。<strong>クリップしたあとに測っても、どれだけ超えたかは分かりません</strong>。だから、かける前に計算します。</p>
+<p>足音や爆発のように上限を超える場合は、次のどちらかにします。</p>
+<ul>
+<li><strong>ゲインを上限に収まるところまでにする</strong>：足音は -1 − (-11.0) ＝ +10.0 dB まで、爆発は -1 − (-1.5) ＝ +0.5 dB まで。補正後の I は計算値で足音 -18.4 LUFS（基準より 0.4 LU 小さい）、爆発 -20.0 LUFS（基準より 2.0 LU 小さい）です。</li>
+<li><strong>リミッターなどでピークを抑えてから上げる</strong>：聞こえ方が変わるので、耳で確かめます。</li>
+</ul>
+<p>どちらがよいかは素材しだいです。上限を守ったうえで少し小さくなるだけなら、上限までにとどめるほうが安全です（筆者の評価）。</p>
+<h3>dB と倍率の対応</h3>
+<p>ffmpeg の <code>volume</code> は「出力 ＝ volume × 入力」で、倍率でも dB でも指定できます。公式ドキュメントでは、<code>volume=0.5</code>、<code>volume=1/2</code>、<code>volume=-6.0206dB</code> がどれも音量を半分にする例として挙げられています（-6.0206 dB ＝ 20 × log10(0.5)）。</p>
+<p>上の計算例のゲインを倍率にすると、次のとおりです（倍率 ＝ 10 の (ゲイン ÷ 20) 乗）。</p>
+<table>
+<thead>
+<tr>
+<th>ゲイン</th>
+<th>倍率</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>-6.9 dB</td>
+<td>約 0.452</td>
+</tr>
+<tr>
+<td>-6.0206 dB</td>
+<td>0.5</td>
+</tr>
+<tr>
+<td>+0.5 dB</td>
+<td>約 1.059</td>
+</tr>
+<tr>
+<td>+2.5 dB</td>
+<td>約 1.334</td>
+</tr>
+<tr>
+<td>+10.0 dB</td>
+<td>約 3.162</td>
+</tr>
+<tr>
+<td>+10.4 dB</td>
+<td>約 3.311</td>
+</tr>
+</tbody>
+</table>
+<h3>volume でゲインをかける</h3>
+<p>dB で指定するほうが、計算した値をそのまま使えるので間違えにくいです。足音は、上限に収まる +10.0 dB にしています。</p>
+<pre><code>ffmpeg -i heal.wav -af volume=-6.9dB heal_out.wav
+ffmpeg -i footstep_grass.wav -af volume=10dB footstep_grass_out.wav
+</code></pre>
+<p><strong>出力のビット数に注意</strong>：WAV に書き出すと、何も指定しなければ 16 bit（pcm_s16le）になります。入力が 24 bit でも 16 bit に落ちました。24 bit の素材なら <code>-c:a pcm_s24le</code> を付けます。</p>
+<pre><code>ffmpeg -i heal.wav -af volume=-6.9dB -c:a pcm_s24le heal_out.wav
+</code></pre>
+<p>16 bit や 24 bit のような整数の形式で書き出すと、0 dBFS を超えた部分はクリップします（参考：32 bit float の <code>-c:a pcm_f32le</code> で書き出すと、0 dBFS を超えた値がクリップせずに残りました）。上げる場合は、必ず補正後の True Peak を計算してから <code>volume</code> をかけ、かけたあとにもう一度、同じ条件で測ってください。</p>
+<h2>loudnorm で目標値に合わせる方法</h2>
+<p>ffmpeg には、EBU R128 に基づいてラウドネスを正規化する <code>loudnorm</code> もあります。主なオプションは次のとおりです。</p>
+<table>
+<thead>
+<tr>
+<th>オプション</th>
+<th>範囲</th>
+<th>既定値</th>
+<th>内容</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>I</code></td>
+<td>-70.0〜-5.0</td>
+<td>-24.0</td>
+<td>目標の Integrated</td>
+</tr>
+<tr>
+<td><code>LRA</code></td>
+<td>1.0〜50.0</td>
+<td>7.0</td>
+<td>目標の LRA</td>
+</tr>
+<tr>
+<td><code>TP</code></td>
+<td>-9.0〜+0.0</td>
+<td>-2.0</td>
+<td>最大の True Peak</td>
+</tr>
+<tr>
+<td><code>linear</code></td>
+<td>―</td>
+<td>true</td>
+<td>線形スケーリング（全体に同じゲインをかける）で正規化する</td>
+</tr>
+<tr>
+<td><code>print_format</code></td>
+<td>―</td>
+<td>none</td>
+<td>summary／json／none</td>
+</tr>
+</tbody>
+</table>
+<p>既定値の -24.0 はフィルタの初期値です。効果音の推奨値ではないので、目標は自分で指定します。</p>
+<h3>1パスでの動き</h3>
+<p>measured_*（後述）を渡さずに1回だけ実行すると、3 秒未満の効果音では、loudnorm がファイル全体を自分で測って1つのゲインをかけました（ffmpeg 6.1.1・9.0.2）。</p>
+<ul>
+<li>ゲインは、ピークが <code>TP</code> を超えないところで止まります。合成した爆発（-20.5 LUFS、True Peak -1.5）に <code>I=-18:TP=-1</code> を指定すると、+0.5 dB しか上がらず、I -20.0 LUFS で止まりました。<strong>True Peak の上限のせいで、目標の I に届かないことがあります</strong>。</li>
+<li><code>-ar</code> を付けないと、出力が 192 kHz になりました（72,000 サンプルの入力が 288,000 サンプルに）。<strong><code>-ar</code> は必ず付けます</strong>。なお、<code>-ar 48000</code> で 48 kHz に戻すと、高い音を多く含む足音では、測り直した I が 0.2 LU ほど変わりました。処理のあとはもう一度測ります。</li>
+</ul>
+<pre><code>ffmpeg -i heal.wav -af loudnorm=I=-18:TP=-1 -ar 48000 heal_loudnorm.wav
+</code></pre>
+<h3>2パスが効く条件</h3>
+<p>1回目に <code>print_format=json</code> で測り、2回目にその値を <code>measured_I</code>・<code>measured_LRA</code>・<code>measured_TP</code>・<code>measured_thresh</code> に渡す「2パス」の使い方もあります。1回目の出力の <code>input_i</code>・<code>input_lra</code>・<code>input_tp</code>・<code>input_thresh</code> を、それぞれに写します。</p>
+<p>ただし、<strong>2パスが効く（渡した measured_I どおりのゲインがかかる）のは、次の条件をすべて満たすときだけ</strong>でした（ffmpeg 6.1.1・9.0.2 で実測。ffmpeg のソース af_loudnorm.c の処理とも一致）。</p>
+<ul>
+<li><code>linear=true</code></li>
+<li>4つの measured の値が、どれも「渡していない」ことを表す既定値ではない（measured_I と measured_LRA は 0、measured_TP は 99、measured_thresh は -70 が既定値）</li>
+<li>measured_TP ＋ (目標の I − measured_I) が、目標の TP 以下</li>
+<li>measured_LRA が、目標の LRA 以下</li>
+</ul>
+<p>条件を満たさないと、measured_* は使われず、1パスと同じ結果になります（3 秒未満は前の節の動き、3 秒以上は dynamic モード）。</p>
+<p>特に注意したいのが <strong>1回目の <code>input_lra</code> が <code>0.00</code> の場合</strong>です。写して <code>measured_LRA=0.00</code> を渡すと、「渡していない」と同じに扱われ、2パスは効きません。3 秒未満の音は Short-term と LRA が計算されないので、必ず 0.00 になります。3 秒以上でも、変化の少ない定常的な音では 0.00 になることがありました（定常的なピンクノイズで 3.0 秒・3.5 秒は 0.00、10 秒で 0.10）。合成した回復の音（1.5 秒）の1回目の出力も次のとおりで、写して渡しても1パスと同じ結果でした。</p>
+<pre><code>    &quot;input_i&quot; : &quot;-10.85&quot;,
+    &quot;input_tp&quot; : &quot;-0.80&quot;,
+    &quot;input_lra&quot; : &quot;0.00&quot;,
+    &quot;input_thresh&quot; : &quot;-20.85&quot;,
+</code></pre>
+<p>LRA の条件にも注意します。入力の LRA が 7.70 の 10 秒の音に <code>LRA=7</code> を指定すると dynamic になり、<code>LRA=11</code> にすると measured_I どおりのゲインがかかりました。</p>
+<p>また、条件を満たしたときは、渡した値がそのまま信じられます。値を間違えると、そのとおりのゲインがかかり、クリップすることもあります。</p>
+<h3>2パスが効いたかの確かめ方</h3>
+<ul>
+<li><strong>測り直す</strong>：出力を ebur128 で測り、I が目標どおりかを見ます。</li>
+<li><strong>サンプルレートを見る</strong>：<code>-ar</code> を付けずに試すと、2パスが効いた場合は入力のサンプルレートのまま、効かなかった場合は 192 kHz で出力されました。ffprobe などで確かめられます（本番の書き出しでは <code>-ar</code> を付けます）。</li>
+<li>JSON の <code>normalization_type</code> は、3 秒未満の音では2パスが効かなくても "linear" と表示されたので、これだけでは判断できません。</li>
+</ul>
+<p>効果音を相対的にそろえるなら、前の節の <code>volume</code> で固定のゲインをかけるほうが、何をしたかが表に残り、結果も計算どおりになります（筆者の評価）。</p>
+<h2>ゲームエンジン側の音量との関係</h2>
+<p>ファイルの大きさをそろえたあと、ゲーム内の最終的なバランスはエンジンのバスやミキサーで調整します。</p>
+<ul>
+<li><strong>Godot</strong>：公式ドキュメント（Audio buses）では、6 dB ごとに振幅が2倍または半分になること、0 dB がデジタル音声で出せる最大の振幅で、超えるとクリッピングという歪みになること、マスターバスの出力が 0 dB を超えないようにすることが説明されています。-60〜-80 dB で聞こえなくなるとされ、作業範囲はおおむね -60〜0 dB です。バスの基本は<a href="../godot-sound/">Godot 4で効果音を鳴らす方法</a>を参照してください。</li>
+<li><strong>Unity</strong>：Unity 6.2 のマニュアルでは、AudioMixer の Attenuation Unit は -80 dB（無音）まで減衰、+20 dB までゲインをかけられるとされています。Attenuation Unit の VU メーターは、減衰の直後の信号の RMS とピークホールドを表示します。使い方は<a href="../unity-audiomixer/">Unity AudioMixerの使い方</a>、スライダーと dB の変換は<a href="../unity-volume-db/">Unityの音量をdBに変換する方法</a>で説明しています。</li>
+</ul>
+<p>ファイルの段階でそろえておくと、エンジン側では「UI は少し控えめ」「爆発は少し大きめ」のような意図した差だけを付ければよくなります（筆者の評価）。</p>
+<h2>チェック表</h2>
+<table>
+<thead>
+<tr>
+<th>確認すること</th>
+<th>方法</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>基準の効果音を決めたか</td>
+<td>ゲーム内で聞いてちょうどよい音を選ぶ</td>
+</tr>
+<tr>
+<td>すべての効果音を同じ条件で測ったか</td>
+<td>先頭の無音を同じしきい値で切り、末尾に 0.5 秒の無音を足してから <code>ebur128=peak=true</code>（dualmono などの設定もそろえる）</td>
+</tr>
+<tr>
+<td>I が -70.0 のままの音がないか</td>
+<td>400 ms 未満の音でも、上の条件なら測れる</td>
+</tr>
+<tr>
+<td>ゲインを「目標 − 測定」で計算したか</td>
+<td>表に列を足す</td>
+</tr>
+<tr>
+<td>補正後の True Peak が上限を超えないか</td>
+<td>測定 True Peak ＋ ゲイン（かける前に計算する）</td>
+</tr>
+<tr>
+<td>出力のビット数が落ちていないか</td>
+<td>24 bit の素材なら <code>-c:a pcm_s24le</code></td>
+</tr>
+<tr>
+<td>補正後にもう一度測ったか</td>
+<td>同じ条件で <code>ebur128=peak=true</code></td>
+</tr>
+<tr>
+<td>loudnorm を使った場合、<code>-ar</code> を付けたか</td>
+<td>付けないと 192 kHz になることがある</td>
+</tr>
+</tbody>
+</table>
+<h2>まとめ</h2>
+<ul>
+<li>ピークをそろえても、聞こえる大きさがそろうとは限りません。聞こえる大きさは LUFS（＝LKFS）で測ります。</li>
+<li>LKFS はデシベルと等価なので、「目標 − 測定」がそのまま足すゲイン（dB）になります。上げるときは、かける前に True Peak が上限を超えないか計算します。</li>
+<li>I は前後の無音で変わり、400 ms 未満の音はそのままだと -70.0 LUFS と表示されます。すべての音を「先頭の無音を切り、末尾に 0.5 秒足す」同じ条件で測ります。</li>
+<li>loudnorm の2パスは、1回目の input_lra が 0.00 だと効きません（3 秒未満の音は必ず 0.00）。True Peak の上限で目標に届かないこともあり、<code>-ar</code> も必須です。効果音には <code>volume</code> の固定ゲインが扱いやすいです。</li>
+<li>ゲーム全体の目安として、IESD の推奨値の一例（2015年版：Sony・Microsoft・Nintendo の据え置き機向け -24 LUFS、モバイル・携帯機向け -16 LUFS）があります。最新の情報は公開元で確認してください。</li>
+</ul>
+<p>効果音そのものの作り方は<a href="../how-to-make-sfx/">効果音の作り方</a>、フリー素材を混ぜて使うときの規約の見方は<a href="../free-sfx-commercial/">フリー効果音を商用ゲームで使うときの規約の見方</a>で説明しています。同じ音が重なってうるさくなる場合は<a href="../unity-sfx-voice-limit/">Unityで効果音の同時再生数を制限する方法</a>も参考にしてください。</p>
+<h2>参考（一次情報、確認日 2026-12-30）</h2>
+<ul>
+<li>ITU-R BS.1770-5（PDF）：<a href="https://www.itu.int/dms_pubrec/itu-r/rec/bs/R-REC-BS.1770-5-202311-I!!PDF-E.pdf">https://www.itu.int/dms_pubrec/itu-r/rec/bs/R-REC-BS.1770-5-202311-I!!PDF-E.pdf</a></li>
+<li>EBU R 128：<a href="https://tech.ebu.ch/docs/r/r128.pdf">https://tech.ebu.ch/docs/r/r128.pdf</a></li>
+<li>EBU Tech 3341：<a href="https://tech.ebu.ch/docs/tech/tech3341.pdf">https://tech.ebu.ch/docs/tech/tech3341.pdf</a></li>
+<li>EBU Tech 3342：<a href="https://tech.ebu.ch/files/live/sites/tech/files/shared/tech/tech3342v2_0.pdf">https://tech.ebu.ch/files/live/sites/tech/files/shared/tech/tech3342v2_0.pdf</a></li>
+<li>IESD Mix Reference Levels v03.02（PDF）：<a href="https://www.audiogang.org/wp-content/uploads/2015/04/IESD-Mix-Ref-Levels-v03.02.pdf">https://www.audiogang.org/wp-content/uploads/2015/04/IESD-Mix-Ref-Levels-v03.02.pdf</a></li>
+<li>FFmpeg Filters Documentation：<a href="https://ffmpeg.org/ffmpeg-filters.html">https://ffmpeg.org/ffmpeg-filters.html</a></li>
+<li>Godot Engine ドキュメント Audio buses（latest）：<a href="https://docs.godotengine.org/en/latest/tutorials/audio/audio_buses.html">https://docs.godotengine.org/en/latest/tutorials/audio/audio_buses.html</a></li>
+<li>Unity マニュアル AudioGroup Inspector（6000.2）：<a href="https://docs.unity3d.com/6000.2/Documentation/Manual/AudioMixerInspectors.html">https://docs.unity3d.com/6000.2/Documentation/Manual/AudioMixerInspectors.html</a></li>
+</ul></article>
+</main>
+<footer><div class="in">
+<p><a href="../../about/">運営者情報</a><a href="../../privacy/">プライバシーポリシー・免責事項</a></p>
+
+<p>&copy; 2026 ゲーム音のどうぐ箱</p>
+</div></footer>
+</body>
+</html>
